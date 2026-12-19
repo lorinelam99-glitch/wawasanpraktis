@@ -1,0 +1,214 @@
+{
+  "entities": {
+    "Post": {
+      "title": "Post",
+      "description": "Artikel atau esai pada blog pribadi.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 160, "pattern": "^[a-z0-9\\-]+$" },
+        "excerpt": { "type": "string", "minLength": 10, "maxLength": 320 },
+        "content": { "type": "string", "minLength": 20, "maxLength": 40000 },
+        "category": { "type": "string", "enum": ["Arus Kas", "Investasi", "Perencanaan", "Pajak & Proteksi"] },
+        "coverImage": { "type": "string", "maxLength": 500 },
+        "tags": { "type": "array" },
+        "readMinutes": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "published"] },
+        "featured": { "type": "boolean" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "publishedAt": { "type": "string", "maxLength": 40 },
+        "likesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title", "slug", "excerpt", "content", "category", "coverImage", "tags",
+        "readMinutes", "status", "featured", "authorId", "authorName", "publishedAt",
+        "likesCount", "createdAt", "updatedAt"
+      ]
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Komentar pembaca pada suatu artikel yang sudah terbit.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorId", "authorName", "body", "createdAt"]
+    },
+    "Like": {
+      "title": "Like",
+      "description": "Catatan apresiasi satu pengguna pada satu artikel.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "Penanda simpan baca milik pengguna.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "title", "createdAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Data profil privat pengguna (terisolasi untuk pemilik/admin).",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 180 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayName", "email", "updatedAt"]
+    },
+    "Subscriber": {
+      "title": "Subscriber",
+      "description": "Langganan buletin email (hanya dapat dibaca oleh admin).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "createdAt"]
+    },
+    "ToolSettings": {
+      "title": "ToolSettings",
+      "description": "Pengaturan publik harga dan tautan pembayaran tools Arus Kas Keluarga.",
+      "type": "object",
+      "properties": {
+        "priceLabel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "priceAmount": { "type": "number" },
+        "billingLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "paymentUrl": { "type": "string", "maxLength": 500 },
+        "paymentNote": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["priceLabel", "priceAmount", "billingLabel", "paymentUrl", "paymentNote", "updatedAt"]
+    },
+    "ToolAccess": {
+      "title": "ToolAccess",
+      "description": "Status lisensi akses tools berbayar per pengguna (hanya dapat diubah oleh admin).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 180 },
+        "active": { "type": "boolean" },
+        "planLabel": { "type": "string", "maxLength": 60 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "active", "planLabel", "updatedAt"]
+    },
+    "AccessRequest": {
+      "title": "AccessRequest",
+      "description": "Permintaan aktivasi akses tools setelah pembeli melakukan pembayaran.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 180 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "note": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "displayName", "note", "status", "createdAt", "updatedAt"]
+    },
+    "CashflowTransaction": {
+      "title": "CashflowTransaction",
+      "description": "Transaksi pemasukan/pengeluaran keluarga privat milik pengguna yang sudah berlisensi.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["income", "expense"] },
+        "category": { "type": "string", "enum": ["Gaji", "Usaha & Sampingan", "Pendapatan Lain", "Kebutuhan", "Keinginan", "Tabungan & Investasi", "Cicilan"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "amount": { "type": "number" },
+        "date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "monthKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}$" },
+        "notes": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "category", "title", "amount", "date", "monthKey", "notes", "createdAt", "updatedAt"]
+    },
+    "PaymentOrder": {
+      "title": "PaymentOrder",
+      "description": "Catatan pesanan pembayaran Midtrans (hanya ditulis oleh server via Admin SDK).",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 180 },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "amount": { "type": "number" },
+        "planLabel": { "type": "string", "maxLength": 60 },
+        "status": { "type": "string", "enum": ["pending", "paid", "failed", "expired", "refunded"] },
+        "paymentType": { "type": "string", "maxLength": 60 },
+        "transactionStatus": { "type": "string", "maxLength": 60 },
+        "provider": { "type": "string", "enum": ["midtrans"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "userId", "email", "displayName", "amount", "planLabel", "status", "provider", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/posts/{postId}": {
+      "schema": { "$ref": "Post" },
+      "description": "Artikel blog publik (status=published) dan draf milik penulis."
+    },
+    "/posts/{postId}/comments/{commentId}": {
+      "schema": { "$ref": "Comment" },
+      "description": "Komentar pembaca pada artikel yang sudah terbit."
+    },
+    "/posts/{postId}/likes/{userId}": {
+      "schema": { "$ref": "Like" },
+      "description": "Catatan apresiasi per pengguna untuk menjaga atomisitas likesCount."
+    },
+    "/users/{userId}/bookmarks/{postId}": {
+      "schema": { "$ref": "Bookmark" },
+      "description": "Daftar artikel yang disimpan oleh pengguna."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "UserPrivateInfo" },
+      "description": "Informasi PII terisolasi milik pengguna."
+    },
+    "/users/{userId}/cashflow/{txId}": {
+      "schema": { "$ref": "CashflowTransaction" },
+      "description": "Transaksi arus kas keluarga privat (hanya pemilik dengan akses aktif atau admin)."
+    },
+    "/subscribers/{userId}": {
+      "schema": { "$ref": "Subscriber" },
+      "description": "Daftar pelanggan buletin email (hanya dapat dibaca oleh admin)."
+    },
+    "/settings/{docId}": {
+      "schema": { "$ref": "ToolSettings" },
+      "description": "Pengaturan publik harga dan tautan pembayaran tools."
+    },
+    "/toolAccess/{userId}": {
+      "schema": { "$ref": "ToolAccess" },
+      "description": "Hak akses tools berbayar per pengguna (hanya admin yang dapat menulis)."
+    },
+    "/accessRequests/{userId}": {
+      "schema": { "$ref": "AccessRequest" },
+      "description": "Permintaan aktivasi akses tools oleh pembeli."
+    },
+    "/paymentOrders/{orderId}": {
+      "schema": { "$ref": "PaymentOrder" },
+      "description": "Catatan pesanan pembayaran Midtrans (server-only write)."
+    }
+  }
+}

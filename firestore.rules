@@ -1,0 +1,428 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'lorinelam99@gmail.com';
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidCoverUrl(url) {
+      return url is string && url.size() <= 500 && (
+        url == '' ||
+        url.matches('^/src/assets/images/[a-zA-Z0-9_\\-\\.]+$') ||
+        url.matches('^https://[a-zA-Z0-9\\-\\.]+/.*$')
+      );
+    }
+
+    function isValidTags(tags) {
+      return tags is list && tags.size() <= 8 && (tags.size() == 0 || (tags[0] is string && tags[0].size() <= 32));
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll([
+          'title', 'slug', 'excerpt', 'content', 'category', 'coverImage',
+          'tags', 'readMinutes', 'status', 'featured', 'authorId', 'authorName',
+          'publishedAt', 'likesCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'slug', 'excerpt', 'content', 'category', 'coverImage',
+          'tags', 'readMinutes', 'status', 'featured', 'authorId', 'authorName',
+          'publishedAt', 'likesCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 160 && data.slug.matches('^[a-z0-9\\-]+$') &&
+        data.excerpt is string && data.excerpt.size() >= 10 && data.excerpt.size() <= 320 &&
+        data.content is string && data.content.size() >= 20 && data.content.size() <= 40000 &&
+        data.category in ['Arus Kas', 'Investasi', 'Perencanaan', 'Pajak & Proteksi'] &&
+        isValidCoverUrl(data.coverImage) &&
+        isValidTags(data.tags) &&
+        data.readMinutes is int && data.readMinutes >= 1 && data.readMinutes <= 120 &&
+        data.status in ['draft', 'published'] &&
+        data.featured is bool &&
+        data.authorId is string && isValidId(data.authorId) &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        data.publishedAt is string && data.publishedAt.size() >= 8 && data.publishedAt.size() <= 40 &&
+        data.likesCount is int && data.likesCount >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['postId', 'authorId', 'authorName', 'body', 'createdAt']) &&
+        data.keys().hasOnly(['postId', 'authorId', 'authorName', 'body', 'createdAt']) &&
+        isValidId(data.postId) &&
+        data.authorId == request.auth.uid &&
+        data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 100 &&
+        data.body is string && data.body.size() >= 2 && data.body.size() <= 1500 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidLike(data, uid) {
+      return data.keys().hasAll(['userId', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'createdAt']) &&
+        data.userId == uid &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBookmark(data, postId) {
+      return data.keys().hasAll(['postId', 'title', 'createdAt']) &&
+        data.keys().hasOnly(['postId', 'title', 'createdAt']) &&
+        data.postId == postId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['displayName', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['displayName', 'email', 'updatedAt']) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        data.email == request.auth.token.email &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSubscriber(data, uid) {
+      return data.keys().hasAll(['userId', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['userId', 'email', 'createdAt']) &&
+        data.userId == uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        data.email == request.auth.token.email &&
+        data.createdAt is timestamp;
+    }
+
+    // Posts collection (read: published or admin; write: strictly admin, except atomic reader likes)
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && (
+        existing().status == 'published' ||
+        isAdmin()
+      );
+
+      allow list: if (
+        existing().status == 'published' ||
+        isAdmin()
+      );
+
+      allow create: if isAdmin() &&
+        isValidId(postId) &&
+        isValidPost(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().likesCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(postId) &&
+        isValidPost(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Only Admin can edit post content and metadata
+          (isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'slug', 'excerpt', 'content', 'category', 'coverImage',
+              'tags', 'readMinutes', 'status', 'featured', 'authorName', 'publishedAt', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2: Verified reader atomic like (+1) synced with likes/{uid}
+          (existing().status == 'published' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+            incoming().likesCount == existing().likesCount + 1 &&
+            !exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)) &&
+            existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+          ) ||
+          // Tier 2: Verified reader atomic unlike (-1) synced with likes/{uid}
+          (existing().status == 'published' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt']) &&
+            incoming().likesCount == existing().likesCount - 1 &&
+            exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)) &&
+            !existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(postId);
+
+      // Comments subcollection (Master Gate checks parent post is published)
+      match /comments/{commentId} {
+        allow get: if isValidId(postId) && isValidId(commentId) && (
+          get(/databases/$(database)/documents/posts/$(postId)).data.status == 'published' ||
+          isAdmin()
+        );
+
+        allow list: if (
+          get(/databases/$(database)/documents/posts/$(postId)).data.status == 'published' ||
+          isAdmin()
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(postId) &&
+          isValidId(commentId) &&
+          isValidComment(incoming()) &&
+          incoming().postId == postId &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/posts/$(postId)) &&
+          get(/databases/$(database)/documents/posts/$(postId)).data.status == 'published';
+
+        allow update: if isVerifiedUser() &&
+          isValidId(postId) &&
+          isValidId(commentId) &&
+          isValidComment(incoming()) &&
+          incoming().postId == existing().postId &&
+          incoming().authorId == existing().authorId &&
+          incoming().createdAt == existing().createdAt &&
+          existing().authorId == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['body']);
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(postId) &&
+          isValidId(commentId) && (
+            existing().authorId == request.auth.uid || isAdmin()
+          );
+      }
+
+      // Likes subcollection (Atomic sync with parent post likesCount)
+      match /likes/{userId} {
+        allow get: if isValidId(postId) && isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin();
+
+        allow create: if isVerifiedUser() &&
+          isValidId(postId) &&
+          isValidId(userId) &&
+          request.auth.uid == userId &&
+          isValidLike(incoming(), userId) &&
+          incoming().createdAt == request.time &&
+          get(/databases/$(database)/documents/posts/$(postId)).data.status == 'published' &&
+          getAfter(/databases/$(database)/documents/posts/$(postId)).data.likesCount ==
+            get(/databases/$(database)/documents/posts/$(postId)).data.likesCount + 1;
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(postId) &&
+          isValidId(userId) &&
+          request.auth.uid == userId &&
+          get(/databases/$(database)/documents/posts/$(postId)).data.status == 'published' &&
+          getAfter(/databases/$(database)/documents/posts/$(postId)).data.likesCount ==
+            get(/databases/$(database)/documents/posts/$(postId)).data.likesCount - 1;
+      }
+    }
+
+    // User bookmarks (owner only)
+    match /users/{userId}/bookmarks/{postId} {
+      allow get: if isValidId(userId) && isValidId(postId) && (isOwner(userId) || isAdmin());
+      allow list: if isOwner(userId) || isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidId(postId) &&
+        request.auth.uid == userId &&
+        isValidBookmark(incoming(), postId) &&
+        incoming().createdAt == request.time;
+      allow delete: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidId(postId) &&
+        (request.auth.uid == userId || isAdmin());
+    }
+
+    // User private info (PII isolated)
+    match /users/{userId}/private/{docId} {
+      allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        docId == 'info' &&
+        request.auth.uid == userId &&
+        isValidUserPrivate(incoming()) &&
+        incoming().updatedAt == request.time;
+    }
+
+    // Newsletter subscribers (PII isolated: admin read, verified user write own doc)
+    match /subscribers/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidSubscriber(incoming(), userId) &&
+        incoming().createdAt == request.time;
+      allow delete: if isVerifiedUser() &&
+        isValidId(userId) &&
+        (isOwner(userId) || isAdmin());
+    }
+
+    // Family Cash Flow Tool validators
+    function hasCashflowAccess(uid) {
+      return isAdmin() || (
+        exists(/databases/$(database)/documents/toolAccess/$(uid)) &&
+        get(/databases/$(database)/documents/toolAccess/$(uid)).data.active == true
+      );
+    }
+
+    function isValidToolSettings(data) {
+      return data.keys().hasAll([
+          'priceLabel', 'priceAmount', 'billingLabel', 'paymentUrl', 'paymentNote', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'priceLabel', 'priceAmount', 'billingLabel', 'paymentUrl', 'paymentNote', 'updatedAt'
+        ]) &&
+        data.priceLabel is string && data.priceLabel.size() >= 1 && data.priceLabel.size() <= 40 &&
+        data.priceAmount is int && data.priceAmount >= 0 && data.priceAmount <= 100000000 &&
+        data.billingLabel is string && data.billingLabel.size() >= 1 && data.billingLabel.size() <= 80 &&
+        data.paymentUrl is string && data.paymentUrl.size() <= 500 && (
+          data.paymentUrl == '' || data.paymentUrl.matches('^https://[a-zA-Z0-9\\-\\.]+/.*$')
+        ) &&
+        data.paymentNote is string && data.paymentNote.size() <= 400 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidToolAccess(data, uid) {
+      return data.keys().hasAll(['userId', 'email', 'active', 'planLabel', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'email', 'active', 'planLabel', 'updatedAt']) &&
+        data.userId == uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        data.active is bool &&
+        data.planLabel is string && data.planLabel.size() >= 1 && data.planLabel.size() <= 60 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAccessRequest(data, uid) {
+      return data.keys().hasAll([
+          'userId', 'email', 'displayName', 'note', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'email', 'displayName', 'note', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId == uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        data.note is string && data.note.size() <= 300 &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCashflowTx(data, uid) {
+      return data.keys().hasAll([
+          'userId', 'type', 'category', 'title', 'amount', 'date', 'monthKey', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'type', 'category', 'title', 'amount', 'date', 'monthKey', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.userId == uid &&
+        (
+          (data.type == 'income' && data.category in ['Gaji', 'Usaha & Sampingan', 'Pendapatan Lain']) ||
+          (data.type == 'expense' && data.category in ['Kebutuhan', 'Keinginan', 'Tabungan & Investasi', 'Cicilan'])
+        ) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+        data.amount is int && data.amount >= 1 && data.amount <= 999999999999 &&
+        data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.monthKey is string && data.monthKey.matches('^\\d{4}-\\d{2}$') &&
+        data.notes is string && data.notes.size() <= 240 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Public pricing & payment URL settings (admin write only)
+    match /settings/{docId} {
+      allow get: if docId == 'cashflowTool';
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        docId == 'cashflowTool' &&
+        isValidToolSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+    }
+
+    // Tool access entitlements (server-enforced paywall: only admin can write)
+    match /toolAccess/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() &&
+        isValidId(userId) &&
+        isValidToolAccess(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Buyer activation requests (user creates own pending request; admin approves/rejects)
+    match /accessRequests/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidAccessRequest(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(userId) &&
+        isValidAccessRequest(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // Strictly private family cashflow transactions (owner only + active license or admin)
+    match /users/{userId}/cashflow/{txId} {
+      allow get: if isValidId(userId) && isValidId(txId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId);
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidId(txId) &&
+        request.auth.uid == userId &&
+        hasCashflowAccess(userId) &&
+        isValidCashflowTx(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidId(txId) &&
+        request.auth.uid == userId &&
+        hasCashflowAccess(userId) &&
+        isValidCashflowTx(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+      allow delete: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidId(txId) &&
+        request.auth.uid == userId &&
+        hasCashflowAccess(userId);
+    }
+
+    // Midtrans payment orders (strictly server-written via Admin SDK; owner/admin read-only)
+    match /paymentOrders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+  }
+}

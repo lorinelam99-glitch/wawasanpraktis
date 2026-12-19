@@ -1,0 +1,6 @@
+{
+  "name": "Catatan Ruang",
+  "description": "Blog pribadi dan jurnal esai tentang desain, teknologi, perjalanan, dan keseharian dengan editor Markdown dan penyimpanan cloud.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
