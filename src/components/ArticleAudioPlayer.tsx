@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Headphones, Loader2, Pause, Play, Square } from 'lucide-react';
 import { extractReadableText, splitTextIntoSpeechChunks } from '../utils/blogLogic';
+import type { SiteLang } from '../utils/i18n';
 
 interface ArticleAudioPlayerProps {
   postId: string;
@@ -8,13 +9,14 @@ interface ArticleAudioPlayerProps {
   excerpt: string;
   content: string;
   readMinutes: number;
+  lang?: SiteLang;
 }
 
 type NarratorVoice = 'Charon' | 'Fenrir';
 
-const VOICE_OPTIONS: ReadonlyArray<{ id: NarratorVoice; label: string }> = [
-  { id: 'Charon', label: 'Bariton' },
-  { id: 'Fenrir', label: 'Tegas' },
+const VOICE_OPTIONS: ReadonlyArray<{ id: NarratorVoice; label: string; labelEn: string }> = [
+  { id: 'Charon', label: 'Bariton', labelEn: 'Baritone' },
+  { id: 'Fenrir', label: 'Tegas', labelEn: 'Bold' },
 ];
 
 const SPEED_OPTIONS = [1, 1.25, 1.5] as const;
@@ -25,7 +27,9 @@ export function ArticleAudioPlayer({
   excerpt,
   content,
   readMinutes,
+  lang = 'id',
 }: ArticleAudioPlayerProps) {
+  const isEn = lang === 'en';
   const [status, setStatus] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle');
   const [voice, setVoice] = useState<NarratorVoice>('Charon');
   const [speedIdx, setSpeedIdx] = useState(0);
@@ -37,6 +41,10 @@ export function ArticleAudioPlayer({
     const plain = extractReadableText(title, excerpt, content);
     return splitTextIntoSpeechChunks(plain, 650);
   }, [title, excerpt, content]);
+  const textFingerprint = useMemo(
+    () => `${chunks.length}:${(chunks[0] || '').slice(0, 80)}`,
+    [chunks]
+  );
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -72,9 +80,10 @@ export function ArticleAudioPlayer({
     if (resetError) setErrorMessage('');
   };
 
-  // Cleanup when switching articles or unmounting
+  // Cleanup when switching articles, changing language, or unmounting
   useEffect(() => {
     stopPlayback(true);
+    clearBlobCache();
     return () => {
       runIdRef.current += 1;
       if (abortRef.current) {
@@ -89,7 +98,7 @@ export function ArticleAudioPlayer({
       }
       clearBlobCache();
     };
-  }, [postId]);
+  }, [postId, lang, textFingerprint]);
 
   if (chunks.length === 0) {
     return null;
@@ -100,7 +109,7 @@ export function ArticleAudioPlayer({
     selectedVoice: NarratorVoice,
     signal?: AbortSignal
   ): Promise<string> => {
-    const key = `${selectedVoice}:${idx}`;
+    const key = `${lang}:${selectedVoice}:${idx}`;
     const cached = blobCacheRef.current.get(key);
     if (cached) return Promise.resolve(cached);
 
@@ -111,17 +120,19 @@ export function ArticleAudioPlayer({
       const resp = await fetch('/api/tts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: chunks[idx], voice: selectedVoice }),
+        body: JSON.stringify({ text: chunks[idx], voice: selectedVoice, lang }),
         signal,
       });
 
       if (!resp.ok) {
-        let serverMsg = 'Gagal memutar suara narator. Silakan coba lagi.';
+        let serverMsg = isEn
+          ? 'Unable to play narrator audio. Please try again.'
+          : 'Gagal memutar suara narator. Silakan coba lagi.';
         try {
           const errJson = (await resp.json()) as { error?: string };
           if (errJson.error) serverMsg = errJson.error;
         } catch {
-          // Keep default Indonesian error message
+          // Keep default error message
         }
         throw new Error(serverMsg);
       }
@@ -142,7 +153,7 @@ export function ArticleAudioPlayer({
 
   const prefetchNext = (idx: number, selectedVoice: NarratorVoice) => {
     if (idx >= chunks.length) return;
-    const key = `${selectedVoice}:${idx}`;
+    const key = `${lang}:${selectedVoice}:${idx}`;
     if (blobCacheRef.current.has(key) || inFlightRef.current.has(key)) return;
     void fetchChunkUrl(idx, selectedVoice).catch(() => {
       // Prefetch errors surface cleanly only when that chunk actually plays
@@ -193,7 +204,11 @@ export function ArticleAudioPlayer({
       audio.onerror = () => {
         if (runIdRef.current !== runId) return;
         setStatus('idle');
-        setErrorMessage('Audio tidak dapat diputar di browser ini.');
+        setErrorMessage(
+          isEn
+            ? 'Audio cannot be played in this browser.'
+            : 'Audio tidak dapat diputar di browser ini.'
+        );
       };
 
       await audio.play();
@@ -208,7 +223,9 @@ export function ArticleAudioPlayer({
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : 'Gagal menyiapkan suara narator. Silakan coba lagi.'
+          : isEn
+            ? 'Unable to prepare narrator audio. Please try again.'
+            : 'Gagal menyiapkan suara narator. Silakan coba lagi.'
       );
     }
   };
@@ -232,7 +249,9 @@ export function ArticleAudioPlayer({
         () => setStatus('playing'),
         () => {
           setStatus('idle');
-          setErrorMessage('Gagal melanjutkan pemutaran audio.');
+          setErrorMessage(
+            isEn ? 'Unable to resume audio playback.' : 'Gagal melanjutkan pemutaran audio.'
+          );
         }
       );
     }
@@ -263,8 +282,15 @@ export function ArticleAudioPlayer({
       ? 0
       : Math.min(100, Math.round(((chunkIndex + 1) / chunks.length) * 100));
 
-  const statusText =
-    status === 'loading'
+  const statusText = isEn
+    ? status === 'loading'
+      ? `Preparing English audio (${chunkIndex + 1}/${chunks.length})...`
+      : status === 'playing'
+        ? `Playing part ${chunkIndex + 1}/${chunks.length}`
+        : status === 'paused'
+          ? `Paused (${chunkIndex + 1}/${chunks.length})`
+          : `English narrator · ±${readMinutes} min`
+    : status === 'loading'
       ? `Menyiapkan suara (${chunkIndex + 1}/${chunks.length})...`
       : status === 'playing'
         ? `Memutar bagian ${chunkIndex + 1}/${chunks.length}`
@@ -273,18 +299,18 @@ export function ArticleAudioPlayer({
           : `Narator pria profesional · ±${readMinutes} mnt`;
 
   return (
-    <div className="mb-8 rounded-xl bg-white dark:bg-[#101914] border border-[#E2E6E3] dark:border-[#1F2D25] px-4 py-3.5 space-y-2.5">
+    <div className="mb-8 rounded-xl bg-white dark:bg-[#0F1E2E] border border-[#DCE5EC] dark:border-[#1E344A] px-4 py-3.5 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <Headphones
-            className="w-4 h-4 text-[#0F5132] dark:text-[#34D399] shrink-0"
+            className="w-4 h-4 text-[#0B4F7A] dark:text-[#2DD4BF] shrink-0"
             aria-hidden="true"
           />
           <div className="min-w-0">
-            <p className="text-xs font-semibold text-[#0F1A14] dark:text-[#F1F5F2]">
-              Dengarkan Artikel
+            <p className="text-xs font-semibold text-[#0B1B2B] dark:text-[#F0F6FA]">
+              {isEn ? 'Listen to Article' : 'Dengarkan Artikel'}
             </p>
-            <p className="text-[11px] text-[#5C6B63] dark:text-[#94A39B] font-mono tabular-nums truncate">
+            <p className="text-[11px] text-[#5E7385] dark:text-[#8DA3B6] font-mono tabular-nums truncate">
               {statusText}
             </p>
           </div>
@@ -292,14 +318,14 @@ export function ArticleAudioPlayer({
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <select
-            aria-label="Pilih gaya suara narator pria"
+            aria-label={isEn ? 'Choose narrator voice style' : 'Pilih gaya suara narator pria'}
             value={voice}
             onChange={(e) => handleVoiceChange(e.target.value as NarratorVoice)}
-            className="px-2.5 py-1.5 text-xs font-medium bg-[#F8F9F8] dark:bg-[#090F0C] border border-[#E2E6E3] dark:border-[#1F2D25] text-[#2D3B33] dark:text-[#C5D1CA] hover:border-[#0F5132] rounded-lg cursor-pointer focus:outline-none focus:border-[#0F5132]"
+            className="px-2.5 py-1.5 text-xs font-medium bg-[#F7FAFC] dark:bg-[#07111B] border border-[#DCE5EC] dark:border-[#1E344A] text-[#263B4F] dark:text-[#C4D4E2] hover:border-[#0B4F7A] rounded-lg cursor-pointer focus:outline-none focus:border-[#0B4F7A]"
           >
             {VOICE_OPTIONS.map((opt) => (
               <option key={opt.id} value={opt.id}>
-                {opt.label}
+                {isEn ? opt.labelEn : opt.label}
               </option>
             ))}
           </select>
@@ -307,8 +333,8 @@ export function ArticleAudioPlayer({
           <button
             type="button"
             onClick={handleCycleSpeed}
-            aria-label="Ubah kecepatan suara"
-            className="px-2.5 py-1.5 text-xs font-mono font-medium bg-[#F8F9F8] dark:bg-[#090F0C] border border-[#E2E6E3] dark:border-[#1F2D25] text-[#2D3B33] dark:text-[#C5D1CA] hover:border-[#0F5132] rounded-lg cursor-pointer"
+            aria-label={isEn ? 'Change playback speed' : 'Ubah kecepatan suara'}
+            className="px-2.5 py-1.5 text-xs font-mono font-medium bg-[#F7FAFC] dark:bg-[#07111B] border border-[#DCE5EC] dark:border-[#1E344A] text-[#263B4F] dark:text-[#C4D4E2] hover:border-[#0B4F7A] rounded-lg cursor-pointer"
           >
             {SPEED_OPTIONS[speedIdx]}x
           </button>
@@ -317,8 +343,8 @@ export function ArticleAudioPlayer({
             <button
               type="button"
               onClick={() => stopPlayback(true)}
-              aria-label="Hentikan suara"
-              className="p-1.5 bg-[#F8F9F8] dark:bg-[#090F0C] border border-[#E2E6E3] dark:border-[#1F2D25] text-[#4A5850] dark:text-[#94A39B] hover:text-red-700 dark:hover:text-red-400 rounded-lg cursor-pointer"
+              aria-label={isEn ? 'Stop audio' : 'Hentikan suara'}
+              className="p-1.5 bg-[#F7FAFC] dark:bg-[#07111B] border border-[#DCE5EC] dark:border-[#1E344A] text-[#4A6073] dark:text-[#8DA3B6] hover:text-red-700 dark:hover:text-red-400 rounded-lg cursor-pointer"
             >
               <Square className="w-3.5 h-3.5" />
             </button>
@@ -327,22 +353,30 @@ export function ArticleAudioPlayer({
           <button
             type="button"
             onClick={handleTogglePlay}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white dark:text-[#052E1C] bg-[#0F5132] hover:bg-[#0B3F26] dark:bg-[#10B981] dark:hover:bg-[#34D399] rounded-lg transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white dark:text-[#04252C] bg-[#0B4F7A] hover:bg-[#083A5B] dark:bg-[#14B8A6] dark:hover:bg-[#2DD4BF] rounded-lg transition-colors cursor-pointer"
           >
             {status === 'loading' ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Memuat</span>
+                <span>{isEn ? 'Loading' : 'Memuat'}</span>
               </>
             ) : status === 'playing' ? (
               <>
                 <Pause className="w-3.5 h-3.5" />
-                <span>Jeda</span>
+                <span>{isEn ? 'Pause' : 'Jeda'}</span>
               </>
             ) : (
               <>
                 <Play className="w-3.5 h-3.5" />
-                <span>{status === 'paused' ? 'Lanjutkan' : 'Putar'}</span>
+                <span>
+                  {status === 'paused'
+                    ? isEn
+                      ? 'Resume'
+                      : 'Lanjutkan'
+                    : isEn
+                      ? 'Play'
+                      : 'Putar'}
+                </span>
               </>
             )}
           </button>
@@ -350,9 +384,9 @@ export function ArticleAudioPlayer({
       </div>
 
       {status !== 'idle' && (
-        <div className="h-1 rounded-full bg-[#ECF1ED] dark:bg-[#16221B] overflow-hidden">
+        <div className="h-1 rounded-full bg-[#EDF4F8] dark:bg-[#162B40] overflow-hidden">
           <div
-            className={`h-full rounded-full bg-[#0F5132] dark:bg-[#10B981] transition-[width] duration-300 ${
+            className={`h-full rounded-full bg-[#0B4F7A] dark:bg-[#14B8A6] transition-[width] duration-300 ${
               status === 'loading' ? 'opacity-60' : ''
             }`}
             style={{ width: `${progressPct}%` }}

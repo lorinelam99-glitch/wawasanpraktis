@@ -40,8 +40,21 @@ service cloud.firestore {
       return url is string && url.size() <= 500 && (
         url == '' ||
         url.matches('^/src/assets/images/[a-zA-Z0-9_\\-\\.]+$') ||
+        url.matches('^/media/[a-zA-Z0-9_\\-]+$') ||
         url.matches('^https://[a-zA-Z0-9\\-\\.]+/.*$')
       );
+    }
+
+    function isValidCoverMedia(data) {
+      return data.keys().hasAll(['mimeType', 'dataBase64', 'width', 'height', 'uploadedBy', 'createdAt']) &&
+        data.keys().hasOnly(['mimeType', 'dataBase64', 'width', 'height', 'uploadedBy', 'createdAt']) &&
+        data.mimeType in ['image/webp', 'image/jpeg'] &&
+        data.dataBase64 is string && data.dataBase64.size() >= 32 && data.dataBase64.size() <= 360000 &&
+        data.width is int && data.width >= 100 && data.width <= 2000 &&
+        data.height is int && data.height >= 100 && data.height <= 2000 &&
+        data.uploadedBy is string && isValidId(data.uploadedBy) &&
+        data.uploadedBy == request.auth.uid &&
+        data.createdAt is timestamp;
     }
 
     function isValidTags(tags) {
@@ -280,7 +293,11 @@ service cloud.firestore {
     function hasCashflowAccess(uid) {
       return isAdmin() || (
         exists(/databases/$(database)/documents/toolAccess/$(uid)) &&
-        get(/databases/$(database)/documents/toolAccess/$(uid)).data.active == true
+        get(/databases/$(database)/documents/toolAccess/$(uid)).data.active == true &&
+        (
+          !('expiresAt' in get(/databases/$(database)/documents/toolAccess/$(uid)).data) ||
+          get(/databases/$(database)/documents/toolAccess/$(uid)).data.expiresAt > request.time
+        )
       );
     }
 
@@ -289,11 +306,16 @@ service cloud.firestore {
           'priceLabel', 'priceAmount', 'billingLabel', 'paymentUrl', 'paymentNote', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'priceLabel', 'priceAmount', 'billingLabel', 'paymentUrl', 'paymentNote', 'updatedAt'
+          'priceLabel', 'priceAmount', 'billingLabel', 'paymentUrl', 'paymentNote', 'updatedAt',
+          'monthlyPriceAmount', 'monthlyPriceLabel', 'annualPriceAmount', 'annualPriceLabel'
         ]) &&
         data.priceLabel is string && data.priceLabel.size() >= 1 && data.priceLabel.size() <= 40 &&
         data.priceAmount is int && data.priceAmount >= 0 && data.priceAmount <= 100000000 &&
         data.billingLabel is string && data.billingLabel.size() >= 1 && data.billingLabel.size() <= 80 &&
+        (!('monthlyPriceAmount' in data) || (data.monthlyPriceAmount is int && data.monthlyPriceAmount >= 0 && data.monthlyPriceAmount <= 100000000)) &&
+        (!('monthlyPriceLabel' in data) || (data.monthlyPriceLabel is string && data.monthlyPriceLabel.size() >= 1 && data.monthlyPriceLabel.size() <= 40)) &&
+        (!('annualPriceAmount' in data) || (data.annualPriceAmount is int && data.annualPriceAmount >= 0 && data.annualPriceAmount <= 100000000)) &&
+        (!('annualPriceLabel' in data) || (data.annualPriceLabel is string && data.annualPriceLabel.size() >= 1 && data.annualPriceLabel.size() <= 40)) &&
         data.paymentUrl is string && data.paymentUrl.size() <= 500 && (
           data.paymentUrl == '' || data.paymentUrl.matches('^https://[a-zA-Z0-9\\-\\.]+/.*$')
         ) &&
@@ -303,11 +325,13 @@ service cloud.firestore {
 
     function isValidToolAccess(data, uid) {
       return data.keys().hasAll(['userId', 'email', 'active', 'planLabel', 'updatedAt']) &&
-        data.keys().hasOnly(['userId', 'email', 'active', 'planLabel', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'email', 'active', 'planLabel', 'updatedAt', 'planId', 'expiresAt']) &&
         data.userId == uid &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 180 &&
         data.active is bool &&
         data.planLabel is string && data.planLabel.size() >= 1 && data.planLabel.size() <= 60 &&
+        (!('planId' in data) || data.planId in ['monthly', 'annual', 'lifetime']) &&
+        (!('expiresAt' in data) || data.expiresAt is timestamp) &&
         data.updatedAt is timestamp;
     }
 
@@ -418,11 +442,91 @@ service cloud.firestore {
         hasCashflowAccess(userId);
     }
 
+    // Synced family cashflow workspace metadata (wallets, goals, budgets, txWalletMap)
+    match /users/{userId}/cashflowMeta/{docId} {
+      allow get: if isValidId(userId) && docId == 'workspace' && isOwner(userId);
+      allow list: if false;
+      allow create, update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        docId == 'workspace' &&
+        request.auth.uid == userId &&
+        hasCashflowAccess(userId) &&
+        incoming().keys().hasAll(['wallets', 'goals', 'budgets', 'txWalletMap', 'updatedAt']) &&
+        incoming().keys().hasOnly(['wallets', 'goals', 'budgets', 'txWalletMap', 'bills', 'transfers', 'updatedAt']) &&
+        incoming().wallets is list && incoming().wallets.size() <= 20 &&
+        incoming().goals is list && incoming().goals.size() <= 20 &&
+        incoming().budgets is map && incoming().budgets.size() <= 16 &&
+        incoming().txWalletMap is map && incoming().txWalletMap.size() <= 1000 &&
+        (!('bills' in incoming()) || (incoming().bills is list && incoming().bills.size() <= 50)) &&
+        (!('transfers' in incoming()) || (incoming().transfers is list && incoming().transfers.size() <= 500)) &&
+        incoming().updatedAt == request.time;
+      allow delete: if isVerifiedUser() && isValidId(userId) && docId == 'workspace' && request.auth.uid == userId;
+    }
+
     // Midtrans payment orders (strictly server-written via Admin SDK; owner/admin read-only)
     match /paymentOrders/{orderId} {
       allow get: if isValidId(orderId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isAdmin();
       allow write: if false;
+    }
+
+    // Uploaded blog cover media (public get by ID for web/SEO rendering; admin-only upload/list/delete; immutable)
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidId(mediaId) &&
+        isValidCoverMedia(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(mediaId);
+    }
+
+    function isValidPostStat(data, postId) {
+      return data.keys().hasAll(['postId', 'viewsCount', 'updatedAt']) &&
+        data.keys().hasOnly(['postId', 'viewsCount', 'updatedAt']) &&
+        data.postId == postId &&
+        data.viewsCount is int && data.viewsCount >= 1 && data.viewsCount <= 100000000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNewsletterLead(data) {
+      return data.keys().hasAll(['email', 'name', 'topic', 'source', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'name', 'topic', 'source', 'createdAt']) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 180 &&
+        data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        data.name is string && data.name.size() <= 80 &&
+        data.topic in ['Semua Topik', 'Arus Kas', 'Investasi', 'Perencanaan', 'Pajak & Proteksi'] &&
+        data.source in ['home', 'article', 'cashflow'] &&
+        data.createdAt is timestamp;
+    }
+
+    // Article read view counters (isolated from posts docs; atomic +1 increments; admin list/delete)
+    match /postStats/{postId} {
+      allow get: if isValidId(postId);
+      allow list: if isAdmin();
+      allow create: if isValidId(postId) &&
+        isValidPostStat(incoming(), postId) &&
+        incoming().viewsCount == 1 &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(postId) &&
+        isValidPostStat(incoming(), postId) &&
+        incoming().postId == existing().postId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount', 'updatedAt']) &&
+        incoming().viewsCount == existing().viewsCount + 1 &&
+        incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(postId);
+    }
+
+    // Frictionless email newsletter subscribers (PII strictly admin-read/delete; public create-only)
+    match /newsletterLeads/{leadId} {
+      allow get: if isAdmin() && isValidId(leadId);
+      allow list: if isAdmin();
+      allow create: if isValidId(leadId) &&
+        isValidNewsletterLead(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(leadId);
     }
   }
 }

@@ -8,18 +8,20 @@ import {
   validateTtsRequest,
 } from './ttsLogic';
 
-test('validateTtsRequest accepts valid Indonesian text and defaults to Charon', () => {
+test('validateTtsRequest accepts valid ID/EN text and defaults to Charon/id', () => {
   const ok = validateTtsRequest({ text: 'Halo pembaca Wawasan Praktis.' });
   assert.equal(ok.ok, true);
   if (ok.ok) {
     assert.equal(ok.data.voice, 'Charon');
+    assert.equal(ok.data.lang, 'id');
     assert.equal(ok.data.text, 'Halo pembaca Wawasan Praktis.');
   }
 
-  const fenrir = validateTtsRequest({ text: 'Uji narator kedua.', voice: 'Fenrir' });
+  const fenrir = validateTtsRequest({ text: 'English narrator test.', voice: 'Fenrir', lang: 'en' });
   assert.equal(fenrir.ok, true);
   if (fenrir.ok) {
     assert.equal(fenrir.data.voice, 'Fenrir');
+    assert.equal(fenrir.data.lang, 'en');
   }
 });
 
@@ -30,12 +32,14 @@ test('validateTtsRequest rejects empty, oversized, or disallowed voice inputs', 
   assert.equal(validateTtsRequest({ text: 'Halo', voice: 'Kore' }).ok, false);
 });
 
-test('buildTtsCacheKey distinguishes voice and text deterministically', () => {
-  const k1 = buildTtsCacheKey('Charon', 'Teks satu');
-  const k2 = buildTtsCacheKey('Charon', 'Teks satu');
-  const k3 = buildTtsCacheKey('Fenrir', 'Teks satu');
+test('buildTtsCacheKey distinguishes voice, language, and text deterministically', () => {
+  const k1 = buildTtsCacheKey('Charon', 'Teks satu', 'id');
+  const k2 = buildTtsCacheKey('Charon', 'Teks satu', 'id');
+  const k3 = buildTtsCacheKey('Fenrir', 'Teks satu', 'id');
+  const k4 = buildTtsCacheKey('Charon', 'Teks satu', 'en');
   assert.equal(k1, k2);
   assert.notEqual(k1, k3);
+  assert.notEqual(k1, k4);
   assert.equal(k1.length, 64);
 });
 

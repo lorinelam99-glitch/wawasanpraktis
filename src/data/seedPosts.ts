@@ -5,9 +5,11 @@ export const SITE_INFO = {
   domain: 'wawasanpraktis.com',
   tagline: 'Jurnal Keuangan Pribadi',
   email: 'halo@wawasanpraktis.com',
+  instagramHandle: '@wawasanpraktis',
+  instagramUrl: 'https://www.instagram.com/wawasanpraktis?jplx=emxjMWZ3bW5sZzVk',
   location: 'Indonesia',
-  heroImage: '/src/assets/images/finance_hero_editorial_1797667772667.jpg',
-  aboutImage: '/src/assets/images/finance_planning_still_1797667771431.jpg',
+  heroImage: '/src/assets/images/hero_finance_navy_1797702033082.jpg',
+  aboutImage: '/src/assets/images/planning_editorial_teal_1797702034629.jpg',
 };
 
 export const AUTHOR_PROFILE = {
@@ -26,18 +28,37 @@ export const AUTHOR_PROFILE = {
 
 export const COVER_PRESETS = [
   {
-    label: 'Buku Kas & Kalkulator',
-    url: '/src/assets/images/finance_hero_editorial_1797667772667.jpg',
+    label: 'Buku Kas Biru Tua',
+    url: '/src/assets/images/hero_finance_navy_1797702033082.jpg',
   },
   {
-    label: 'Ruang Perencanaan',
-    url: '/src/assets/images/finance_planning_still_1797667771431.jpg',
+    label: 'Pertumbuhan Investasi Biru',
+    url: '/src/assets/images/investasi_editorial_navy_1797703263724.jpg',
   },
   {
-    label: 'Tanpa Foto (Tipografi)',
+    label: 'Ruang Perencanaan Tosca',
+    url: '/src/assets/images/planning_editorial_teal_1797702034629.jpg',
+  },
+  {
+    label: 'Arsip & Proteksi Keluarga',
+    url: '/src/assets/images/proteksi_editorial_teal_1797703261811.jpg',
+  },
+  {
+    label: 'Ilustrasi Tipografi Biru-Tosca',
     url: '',
   },
 ];
+
+export const CATEGORY_DISPLAY_LABELS: Record<BlogCategory, string> = {
+  'Arus Kas': 'Keuangan Harian',
+  Investasi: 'Investasi',
+  Perencanaan: 'Perencanaan',
+  'Pajak & Proteksi': 'Pajak & Proteksi',
+};
+
+export function getCategoryDisplayLabel(category: BlogCategory): string {
+  return CATEGORY_DISPLAY_LABELS[category] ?? category;
+}
 
 export const CATEGORY_INFO: Record<BlogCategory, { description: string; number: string }> = {
   'Arus Kas': {

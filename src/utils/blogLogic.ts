@@ -19,6 +19,8 @@ export const BLUEPRINT_LIMITS = {
   coverMax: 500,
   maxTags: 8,
   tagMax: 32,
+  authorNameMin: 1,
+  authorNameMax: 100,
   commentMin: 2,
   commentMax: 1500,
 } as const;
@@ -92,6 +94,7 @@ export function isValidCoverUrl(url: string): boolean {
   if (!trimmed) return true;
   if (trimmed.length > BLUEPRINT_LIMITS.coverMax) return false;
   if (/^\/src\/assets\/images\/[a-zA-Z0-9_\-.]+$/.test(trimmed)) return true;
+  if (/^\/media\/[a-zA-Z0-9_\-]{6,128}$/.test(trimmed)) return true;
   if (/^https:\/\/[a-zA-Z0-9\-.]+\/.+$/.test(trimmed)) return true;
   return false;
 }
@@ -112,12 +115,36 @@ export function parseTags(tagsInput: string): string[] {
   return result;
 }
 
+export function validateAuthorName(raw: string): {
+  valid: boolean;
+  value: string;
+  error?: string;
+} {
+  const value = raw.trim();
+  if (value.length < BLUEPRINT_LIMITS.authorNameMin) {
+    return {
+      valid: false,
+      value,
+      error: `Nama penulis minimal ${BLUEPRINT_LIMITS.authorNameMin} karakter.`,
+    };
+  }
+  if (value.length > BLUEPRINT_LIMITS.authorNameMax) {
+    return {
+      valid: false,
+      value,
+      error: `Nama penulis maksimal ${BLUEPRINT_LIMITS.authorNameMax} karakter.`,
+    };
+  }
+  return { valid: true, value };
+}
+
 export function validatePostInput(input: PostDraftInput): PostValidationResult {
   const errors: Partial<Record<keyof PostDraftInput, string>> = {};
   const title = input.title.trim();
   const excerpt = input.excerpt.trim();
   const content = input.content.trim();
   const coverImage = input.coverImage.trim();
+  const authorCheck = validateAuthorName(input.authorName ?? '');
   const publishedAt = /^\d{4}-\d{2}-\d{2}$/.test(input.publishedAt.trim())
     ? input.publishedAt.trim()
     : new Date().toISOString().slice(0, 10);
@@ -145,7 +172,11 @@ export function validatePostInput(input: PostDraftInput): PostValidationResult {
   }
 
   if (!isValidCoverUrl(coverImage)) {
-    errors.coverImage = 'Gunakan URL https:// yang valid atau pilih foto bawaan.';
+    errors.coverImage = 'Gunakan URL gambar https:// yang valid, atau kosongkan jika tanpa sampul.';
+  }
+
+  if (!authorCheck.valid && authorCheck.error) {
+    errors.authorName = authorCheck.error;
   }
 
   if (Object.keys(errors).length > 0) {
@@ -171,6 +202,7 @@ export function validatePostInput(input: PostDraftInput): PostValidationResult {
       status: input.status,
       featured: Boolean(input.featured),
       publishedAt,
+      authorName: authorCheck.value,
     },
   };
 }

@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /tulis
+
+Sitemap: https://wawasanpraktis.com/sitemap.xml

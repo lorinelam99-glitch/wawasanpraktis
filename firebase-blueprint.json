@@ -163,6 +163,44 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["orderId", "userId", "email", "displayName", "amount", "planLabel", "status", "provider", "createdAt", "updatedAt"]
+    },
+    "CoverMedia": {
+      "title": "CoverMedia",
+      "description": "Gambar sampul artikel terkompresi (WebP/JPEG) yang diunggah langsung oleh pemilik blog.",
+      "type": "object",
+      "properties": {
+        "mimeType": { "type": "string", "enum": ["image/webp", "image/jpeg"] },
+        "dataBase64": { "type": "string", "minLength": 32, "maxLength": 360000 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "uploadedBy": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["mimeType", "dataBase64", "width", "height", "uploadedBy", "createdAt"]
+    },
+    "PostStat": {
+      "title": "PostStat",
+      "description": "Statistik jumlah pembaca artikel (terpisah dari dokumen artikel agar tetap ringan dan atomik).",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "viewsCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "viewsCount", "updatedAt"]
+    },
+    "NewsletterLead": {
+      "title": "NewsletterLead",
+      "description": "Pendaftar buletin email langsung tanpa login (PII terisolasi, hanya dapat dibaca dan dihapus admin).",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 5, "maxLength": 180 },
+        "name": { "type": "string", "maxLength": 80 },
+        "topic": { "type": "string", "enum": ["Semua Topik", "Arus Kas", "Investasi", "Perencanaan", "Pajak & Proteksi"] },
+        "source": { "type": "string", "enum": ["home", "article", "cashflow"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "name", "topic", "source", "createdAt"]
     }
   },
   "firestore": {
@@ -209,6 +247,18 @@
     "/paymentOrders/{orderId}": {
       "schema": { "$ref": "PaymentOrder" },
       "description": "Catatan pesanan pembayaran Midtrans (server-only write)."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "CoverMedia" },
+      "description": "Gambar sampul artikel yang diunggah langsung dari perangkat penulis (publik baca per ID, tulis khusus admin)."
+    },
+    "/postStats/{postId}": {
+      "schema": { "$ref": "PostStat" },
+      "description": "Statistik jumlah pembaca per artikel (penambahan +1 atomik, daftar lengkap khusus admin)."
+    },
+    "/newsletterLeads/{leadId}": {
+      "schema": { "$ref": "NewsletterLead" },
+      "description": "Daftar pelanggan buletin email tanpa wajib masuk Google (baca dan kelola khusus admin)."
     }
   }
 }

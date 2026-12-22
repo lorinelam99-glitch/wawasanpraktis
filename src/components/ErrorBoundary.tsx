@@ -29,18 +29,18 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-[#F8F9F8] dark:bg-[#090F0C] px-6">
-          <div className="max-w-md w-full bg-white dark:bg-[#101914] border border-[#E2E6E3] dark:border-[#1F2D25] rounded-xl p-8 text-center">
-            <h1 className="font-display text-2xl font-semibold text-[#0F1A14] dark:text-[#F1F5F2] mb-3">
+        <div className="min-h-screen flex items-center justify-center bg-[#F7FAFC] dark:bg-[#07111B] px-6">
+          <div className="max-w-md w-full bg-white dark:bg-[#0F1E2E] border border-[#DCE5EC] dark:border-[#1E344A] rounded-xl p-8 text-center">
+            <h1 className="font-display text-2xl font-semibold text-[#0B1B2B] dark:text-[#F0F6FA] mb-3">
               Terjadi kendala teknis
             </h1>
-            <p className="text-sm text-[#4A5850] dark:text-[#94A39B] mb-6 leading-relaxed">
+            <p className="text-sm text-[#4A6073] dark:text-[#8DA3B6] mb-6 leading-relaxed">
               Muat ulang halaman untuk mencoba lagi. Jika masalah berlanjut, periksa koneksi atau konfigurasi akun Anda.
             </p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="px-5 py-2.5 text-sm font-medium text-white bg-[#0F5132] hover:bg-[#0B3F26] rounded-lg transition-colors cursor-pointer"
+              className="px-5 py-2.5 text-sm font-medium text-white bg-[#0B4F7A] hover:bg-[#083A5B] rounded-lg transition-colors cursor-pointer"
             >
               Muat Ulang Halaman
             </button>

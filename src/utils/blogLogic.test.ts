@@ -10,6 +10,7 @@ import {
   getBlogStats,
   parseMarkdownBlocks,
   autoFormatArticleMarkdown,
+  validateAuthorName,
   validatePostInput,
   isValidCoverUrl,
   isSafeHref,
@@ -152,6 +153,14 @@ test('parseMarkdownBlocks parses headings, quotes, lists, code, and paragraphs s
   assert.equal(blocks[4].type, 'code');
 });
 
+test('validateAuthorName enforces blueprint bounds (1..100 chars)', () => {
+  assert.equal(validateAuthorName('   ').valid, false);
+  assert.equal(validateAuthorName('A'.repeat(101)).valid, false);
+  const ok = validateAuthorName('  Tim Redaksi Wawasan Praktis  ');
+  assert.equal(ok.valid, true);
+  assert.equal(ok.value, 'Tim Redaksi Wawasan Praktis');
+});
+
 test('validatePostInput enforces schema limits and financial categories', () => {
   const bad = validatePostInput({
     title: 'Hi',
@@ -163,12 +172,14 @@ test('validatePostInput enforces schema limits and financial categories', () => 
     status: 'draft',
     featured: false,
     publishedAt: '2026-12-18',
+    authorName: '   ',
   });
   assert.equal(bad.valid, false);
   assert.ok(bad.errors.title);
   assert.ok(bad.errors.excerpt);
   assert.ok(bad.errors.content);
   assert.ok(bad.errors.coverImage);
+  assert.ok(bad.errors.authorName);
 
   const good = validatePostInput({
     title: 'Strategi Dana Darurat untuk Keluarga Muda',
@@ -180,14 +191,20 @@ test('validatePostInput enforces schema limits and financial categories', () => 
     status: 'published',
     featured: true,
     publishedAt: '2026-12-18',
+    authorName: '  Raka Pratama  ',
   });
   assert.equal(good.valid, true);
   assert.equal(good.sanitized?.slug, 'strategi-dana-darurat-untuk-keluarga-muda');
   assert.deepEqual(good.sanitized?.tags, ['dana darurat', 'perencanaan']);
+  assert.equal(good.sanitized?.authorName, 'Raka Pratama');
 });
 
-test('URL safety helpers restrict protocols', () => {
+test('URL safety helpers restrict protocols and allow uploaded /media paths', () => {
   assert.equal(isValidCoverUrl('/src/assets/images/finance_hero_editorial_1797667772667.jpg'), true);
+  assert.equal(isValidCoverUrl('/media/cov_1797700123_abc123'), true);
+  assert.equal(isValidCoverUrl('/media/bad'), false);
+  assert.equal(isValidCoverUrl('/media/../../etc/passwd'), false);
+  assert.equal(isValidCoverUrl('data:image/webp;base64,UklGRh4AAABXRUJQVlA4'), false);
   assert.equal(isValidCoverUrl('https://wawasanpraktis.com/photo.jpg'), true);
   assert.equal(isValidCoverUrl('javascript:alert(1)'), false);
   assert.equal(isSafeHref('https://wawasanpraktis.com'), true);

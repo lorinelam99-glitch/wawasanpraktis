@@ -6,16 +6,27 @@ export type AllowedTtsVoice = (typeof ALLOWED_TTS_VOICES)[number];
 export const DEFAULT_TTS_VOICE: AllowedTtsVoice = 'Charon';
 export const MAX_TTS_CHARS = 1800;
 
-export const TTS_STYLE_MAP: Record<AllowedTtsVoice, string> = {
-  Charon:
-    'Professional Indonesian male financial news narrator with a warm, deep baritone voice, calm and composed delivery, crisp Bahasa Indonesia articulation, steady measured pace, and natural pauses at punctuation.',
-  Fenrir:
-    'Professional Indonesian male editorial host and financial analyst with a confident, articulate voice, clear Bahasa Indonesia pronunciation, engaging yet calm pace, and natural pauses between ideas.',
+export type TtsLang = 'id' | 'en';
+
+export const TTS_STYLE_MAP: Record<TtsLang, Record<AllowedTtsVoice, string>> = {
+  id: {
+    Charon:
+      'Professional Indonesian male financial news narrator with a warm, deep baritone voice, calm and composed delivery, crisp Bahasa Indonesia articulation, steady measured pace, and natural pauses at punctuation.',
+    Fenrir:
+      'Professional Indonesian male editorial host and financial analyst with a confident, articulate voice, clear Bahasa Indonesia pronunciation, engaging yet calm pace, and natural pauses between ideas.',
+  },
+  en: {
+    Charon:
+      'Professional American English male financial news narrator with a warm, deep baritone voice, calm and composed delivery, crisp articulation, steady measured pace, and natural pauses at punctuation.',
+    Fenrir:
+      'Professional American English male editorial host and financial analyst with a confident, articulate voice, clear pronunciation, engaging yet calm pace, and natural pauses between ideas.',
+  },
 };
 
 export interface ValidatedTtsRequest {
   text: string;
   voice: AllowedTtsVoice;
+  lang: TtsLang;
 }
 
 export function validateTtsRequest(
@@ -26,14 +37,21 @@ export function validateTtsRequest(
   }
 
   const record = body as Record<string, unknown>;
+  const lang: TtsLang = record.lang === 'en' ? 'en' : 'id';
   const rawText = typeof record.text === 'string' ? record.text.trim() : '';
   if (!rawText) {
-    return { ok: false, error: 'Teks artikel kosong.' };
+    return {
+      ok: false,
+      error: lang === 'en' ? 'Article text is empty.' : 'Teks artikel kosong.',
+    };
   }
   if (rawText.length > MAX_TTS_CHARS) {
     return {
       ok: false,
-      error: `Panjang teks per bagian maksimal ${MAX_TTS_CHARS} karakter.`,
+      error:
+        lang === 'en'
+          ? `Maximum length per section is ${MAX_TTS_CHARS} characters.`
+          : `Panjang teks per bagian maksimal ${MAX_TTS_CHARS} karakter.`,
     };
   }
 
@@ -43,7 +61,13 @@ export function validateTtsRequest(
       : DEFAULT_TTS_VOICE;
 
   if (!ALLOWED_TTS_VOICES.includes(rawVoice as AllowedTtsVoice)) {
-    return { ok: false, error: 'Pilihan suara narator tidak tersedia.' };
+    return {
+      ok: false,
+      error:
+        lang === 'en'
+          ? 'Selected narrator voice is unavailable.'
+          : 'Pilihan suara narator tidak tersedia.',
+    };
   }
 
   return {
@@ -51,14 +75,20 @@ export function validateTtsRequest(
     data: {
       text: rawText,
       voice: rawVoice as AllowedTtsVoice,
+      lang,
     },
   };
 }
 
-export function buildTtsCacheKey(voice: AllowedTtsVoice, text: string): string {
+export function buildTtsCacheKey(
+  voice: AllowedTtsVoice,
+  text: string,
+  lang: TtsLang = 'id'
+): string {
+  const bcp47 = lang === 'en' ? 'en-US' : 'id-ID';
   return crypto
     .createHash('sha256')
-    .update(`id-ID|${voice}|${text}`)
+    .update(`${bcp47}|${voice}|${text}`)
     .digest('hex');
 }
 

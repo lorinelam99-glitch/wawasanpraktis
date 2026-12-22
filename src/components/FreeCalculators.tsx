@@ -1,59 +1,105 @@
-import { useMemo, useState } from 'react';
-import { formatRupiah, parseRupiahInput } from '../utils/cashflowLogic';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  DEFAULT_USD_TO_IDR,
+  formatInputValueFromIdr,
+  formatMoney,
+  getActiveCurrency,
+  getCurrencyUnitLabel,
+  getFxRateLabel,
+  parseMoneyInputToIdr,
+  sanitizeMoneyInputDisplay,
+  type CurrencyCode,
+} from '../utils/currency';
 import {
   calculateCompoundInterest,
   calculateEmergencyFund,
   type HouseholdStatus,
 } from '../utils/calculators';
+import type { SiteLang } from '../utils/i18n';
 
 type CalcTab = '503020' | 'darurat' | 'majemuk';
 
-function formatNumericInput(n: number): string {
-  return n > 0 ? Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '';
+interface MoneyInputProps {
+  id: string;
+  valueIdr: number;
+  currency: CurrencyCode;
+  usdToIdr: number;
+  onChangeIdr: (nextIdr: number) => void;
 }
 
-export function FreeCalculators() {
+function MoneyInput({ id, valueIdr, currency, usdToIdr, onChangeIdr }: MoneyInputProps) {
+  const [focused, setFocused] = useState(false);
+  const [draft, setDraft] = useState(() => formatInputValueFromIdr(valueIdr, currency, usdToIdr));
+
+  useEffect(() => {
+    if (!focused) {
+      setDraft(formatInputValueFromIdr(valueIdr, currency, usdToIdr));
+    }
+  }, [valueIdr, currency, usdToIdr, focused]);
+
+  return (
+    <input
+      id={id}
+      type="text"
+      inputMode={currency === 'USD' ? 'decimal' : 'numeric'}
+      value={draft}
+      onFocus={() => setFocused(true)}
+      onBlur={() => {
+        setFocused(false);
+        const parsed = parseMoneyInputToIdr(draft, currency, usdToIdr);
+        onChangeIdr(parsed);
+        setDraft(formatInputValueFromIdr(parsed, currency, usdToIdr));
+      }}
+      onChange={(e) => {
+        const cleaned = sanitizeMoneyInputDisplay(e.target.value, currency);
+        setDraft(cleaned);
+        onChangeIdr(parseMoneyInputToIdr(cleaned, currency, usdToIdr));
+      }}
+      className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-[#F7FAFC] dark:bg-[#07111B] border border-[#DCE5EC] dark:border-[#1E344A] rounded-lg text-[#0B1B2B] dark:text-[#F0F6FA] focus:outline-none focus:border-[#0B4F7A]"
+    />
+  );
+}
+
+export function FreeCalculators({
+  lang = 'id',
+  usdToIdr = DEFAULT_USD_TO_IDR,
+}: {
+  lang?: SiteLang;
+  usdToIdr?: number;
+}) {
+  const isEn = lang === 'en';
+  const currency = getActiveCurrency(lang);
+  const unitLabel = getCurrencyUnitLabel(currency);
+  const fmtMoney = (amountIdr: number) => formatMoney(amountIdr, currency, usdToIdr);
   const [tab, setTab] = useState<CalcTab>('503020');
 
-  // 50/30/20 state
-  const [simIncomeRaw, setSimIncomeRaw] = useState('10.000.000');
+  // 50/30/20 state (stored internally in exact IDR)
+  const [simIncomeIdr, setSimIncomeIdr] = useState(10_000_000);
 
-  // Emergency Fund state
-  const [efExpenseRaw, setEfExpenseRaw] = useState('6.000.000');
+  // Emergency Fund state (stored internally in exact IDR)
+  const [efExpenseIdr, setEfExpenseIdr] = useState(6_000_000);
   const [efStatus, setEfStatus] = useState<HouseholdStatus>('berkeluarga');
-  const [efSavedRaw, setEfSavedRaw] = useState('12.000.000');
-  const [efMonthlyRaw, setEfMonthlyRaw] = useState('2.000.000');
+  const [efSavedIdr, setEfSavedIdr] = useState(12_000_000);
+  const [efMonthlyIdr, setEfMonthlyIdr] = useState(2_000_000);
 
-  // Compound Interest state
-  const [ciInitialRaw, setCiInitialRaw] = useState('10.000.000');
-  const [ciMonthlyRaw, setCiMonthlyRaw] = useState('1.000.000');
+  // Compound Interest state (stored internally in exact IDR)
+  const [ciInitialIdr, setCiInitialIdr] = useState(10_000_000);
+  const [ciMonthlyIdr, setCiMonthlyIdr] = useState(1_000_000);
   const [ciRate, setCiRate] = useState('8');
   const [ciYears, setCiYears] = useState('10');
 
-  const simIncome = parseRupiahInput(simIncomeRaw);
+  const simIncome = simIncomeIdr;
 
   const efResult = useMemo(
-    () =>
-      calculateEmergencyFund(
-        parseRupiahInput(efExpenseRaw),
-        efStatus,
-        parseRupiahInput(efSavedRaw),
-        parseRupiahInput(efMonthlyRaw)
-      ),
-    [efExpenseRaw, efStatus, efSavedRaw, efMonthlyRaw]
+    () => calculateEmergencyFund(efExpenseIdr, efStatus, efSavedIdr, efMonthlyIdr),
+    [efExpenseIdr, efStatus, efSavedIdr, efMonthlyIdr]
   );
 
   const ciYearsNum = Math.max(1, Math.min(40, Number(ciYears) || 1));
   const ciRateNum = Math.max(0, Math.min(50, Number(ciRate.replace(',', '.')) || 0));
   const ciResult = useMemo(
-    () =>
-      calculateCompoundInterest(
-        parseRupiahInput(ciInitialRaw),
-        parseRupiahInput(ciMonthlyRaw),
-        ciRateNum,
-        ciYearsNum
-      ),
-    [ciInitialRaw, ciMonthlyRaw, ciRateNum, ciYearsNum]
+    () => calculateCompoundInterest(ciInitialIdr, ciMonthlyIdr, ciRateNum, ciYearsNum),
+    [ciInitialIdr, ciMonthlyIdr, ciRateNum, ciYearsNum]
   );
 
   // Build simple SVG points for compound interest growth chart
@@ -83,31 +129,37 @@ export function FreeCalculators() {
   }, [ciResult]);
 
   return (
-    <div className="bg-white dark:bg-[#101914] border border-[#E2E6E3] dark:border-[#1F2D25] rounded-2xl p-6 sm:p-10 space-y-7">
+    <div className="bg-white dark:bg-[#0F1E2E] border border-[#DCE5EC] dark:border-[#1E344A] rounded-2xl p-6 sm:p-10 space-y-7">
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
         <div className="space-y-1.5">
-          <p className="text-xs font-medium text-[#0F5132] dark:text-[#34D399]">
-            Coba Gratis · Kalkulator Keuangan
+          <p className="text-xs font-medium text-[#0B4F7A] dark:text-[#2DD4BF]">
+            {isEn ? `Try Free · Financial Calculators (${getFxRateLabel(usdToIdr)})` : 'Coba Gratis · Kalkulator Keuangan'}
           </p>
-          <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#0F1A14] dark:text-[#F1F5F2]">
-            {tab === '503020'
-              ? 'Kalkulator Pembagian 50/30/20 Keluarga'
-              : tab === 'darurat'
-                ? 'Kalkulator Target Dana Darurat'
-                : 'Simulasi Pertumbuhan Bunga Majemuk'}
+          <h2 className="font-display text-2xl sm:text-3xl font-semibold text-[#0B1B2B] dark:text-[#F0F6FA]">
+            {isEn
+              ? tab === '503020'
+                ? 'Family 50/30/20 Budget Calculator'
+                : tab === 'darurat'
+                  ? 'Emergency Fund Target Calculator'
+                  : 'Compound Interest Growth Simulator'
+              : tab === '503020'
+                ? 'Kalkulator Pembagian 50/30/20 Keluarga'
+                : tab === 'darurat'
+                  ? 'Kalkulator Target Dana Darurat'
+                  : 'Simulasi Pertumbuhan Bunga Majemuk'}
           </h2>
         </div>
 
         <div
           role="tablist"
-          aria-label="Pilih kalkulator keuangan"
-          className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#EBF0EC] dark:bg-[#121D17] rounded-lg self-start lg:self-auto"
+          aria-label={isEn ? 'Choose a financial calculator' : 'Pilih kalkulator keuangan'}
+          className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#E6EEF4] dark:bg-[#112233] rounded-lg self-start lg:self-auto"
         >
           {(
             [
               { id: '503020', label: '50/30/20' },
-              { id: 'darurat', label: 'Dana Darurat' },
-              { id: 'majemuk', label: 'Bunga Majemuk' },
+              { id: 'darurat', label: isEn ? 'Emergency Fund' : 'Dana Darurat' },
+              { id: 'majemuk', label: isEn ? 'Compound Interest' : 'Bunga Majemuk' },
             ] as const
           ).map((item) => (
             <button
@@ -118,8 +170,8 @@ export function FreeCalculators() {
               onClick={() => setTab(item.id)}
               className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                 tab === item.id
-                  ? 'bg-white dark:bg-[#1C2C23] text-[#0F1A14] dark:text-[#F1F5F2] shadow-sm'
-                  : 'text-[#4A5850] dark:text-[#94A39B] hover:text-[#0F1A14] dark:hover:text-[#F1F5F2]'
+                  ? 'bg-white dark:bg-[#1D364E] text-[#0B1B2B] dark:text-[#F0F6FA] shadow-sm'
+                  : 'text-[#4A6073] dark:text-[#8DA3B6] hover:text-[#0B1B2B] dark:hover:text-[#F0F6FA]'
               }`}
             >
               {item.label}
@@ -131,51 +183,56 @@ export function FreeCalculators() {
       {tab === '503020' && (
         <div className="space-y-6">
           <div className="max-w-xs space-y-1.5">
-            <label htmlFor="sim-income" className="block text-xs font-medium text-[#2D3B33] dark:text-[#C5D1CA]">
-              Total penghasilan bulanan (Rp)
+            <label htmlFor="sim-income" className="block text-xs font-medium text-[#263B4F] dark:text-[#C4D4E2]">
+              {isEn ? `Total monthly income (${unitLabel})` : `Total penghasilan bulanan (${unitLabel})`}
             </label>
-            <input
+            <MoneyInput
               id="sim-income"
-              type="text"
-              inputMode="numeric"
-              value={simIncomeRaw}
-              onChange={(e) => setSimIncomeRaw(formatNumericInput(parseRupiahInput(e.target.value)))}
-              className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-[#F8F9F8] dark:bg-[#090F0C] border border-[#E2E6E3] dark:border-[#1F2D25] rounded-lg text-[#0F1A14] dark:text-[#F1F5F2] focus:outline-none focus:border-[#0F5132]"
+              valueIdr={simIncomeIdr}
+              currency={currency}
+              usdToIdr={usdToIdr}
+              onChangeIdr={setSimIncomeIdr}
             />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-5 border-t border-[#E2E6E3] dark:border-[#1F2D25]">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-5 border-t border-[#DCE5EC] dark:border-[#1E344A]">
             {[
               {
                 pct: '50%',
-                label: 'Kebutuhan & Cicilan',
-                desc: 'Belanja pokok, listrik, sekolah, dan cicilan rutin.',
+                label: isEn ? 'Needs & Debt' : 'Kebutuhan & Cicilan',
+                desc: isEn
+                  ? 'Groceries, utilities, tuition, and regular debt payments.'
+                  : 'Belanja pokok, listrik, sekolah, dan cicilan rutin.',
                 val: simIncome * 0.5,
               },
               {
                 pct: '30%',
-                label: 'Keinginan',
-                desc: 'Hiburan keluarga, makan di luar, dan belanja non-pokok.',
+                label: isEn ? 'Wants' : 'Keinginan',
+                desc: isEn
+                  ? 'Family entertainment, dining out, and non-essential spending.'
+                  : 'Hiburan keluarga, makan di luar, dan belanja non-pokok.',
                 val: simIncome * 0.3,
               },
               {
                 pct: '20%',
-                label: 'Tabungan & Investasi',
-                desc: 'Dana darurat, reksa dana, obligasi, dan tujuan jangka panjang.',
+                label: isEn ? 'Savings & Investing' : 'Tabungan & Investasi',
+                desc: isEn
+                  ? 'Emergency fund, mutual funds, bonds, and long-term goals.'
+                  : 'Dana darurat, reksa dana, obligasi, dan tujuan jangka panjang.',
                 val: simIncome * 0.2,
               },
             ].map((item) => (
-              <div key={item.label} className="space-y-1.5">
-                <span className="font-mono text-xs text-[#0F5132] dark:text-[#34D399] tabular-nums">
+              <div key={item.pct} className="space-y-1.5">
+                <span className="font-mono text-xs text-[#0B4F7A] dark:text-[#2DD4BF] tabular-nums">
                   {item.pct}
                 </span>
-                <p className="font-display text-lg font-semibold text-[#0F1A14] dark:text-[#F1F5F2]">
+                <p className="font-display text-lg font-semibold text-[#0B1B2B] dark:text-[#F0F6FA]">
                   {item.label}
                 </p>
-                <p className="font-mono text-2xl font-semibold text-[#0F1A14] dark:text-[#F1F5F2] tabular-nums">
-                  {formatRupiah(item.val)}
+                <p className="font-mono text-2xl font-semibold text-[#0B1B2B] dark:text-[#F0F6FA] tabular-nums">
+                  {fmtMoney(item.val)}
                 </p>
-                <p className="text-xs text-[#4A5850] dark:text-[#94A39B] leading-relaxed">
+                <p className="text-xs text-[#4A6073] dark:text-[#8DA3B6] leading-relaxed">
                   {item.desc}
                 </p>
               </div>
@@ -188,87 +245,98 @@ export function FreeCalculators() {
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="space-y-1.5">
-              <label htmlFor="ef-expense" className="block text-xs font-medium text-[#2D3B33] dark:text-[#C5D1CA]">
-                Pengeluaran wajib / bulan (Rp)
+              <label htmlFor="ef-expense" className="block text-xs font-medium text-[#263B4F] dark:text-[#C4D4E2]">
+                {isEn ? `Essential expenses / month (${unitLabel})` : `Pengeluaran wajib / bulan (${unitLabel})`}
               </label>
-              <input
+              <MoneyInput
                 id="ef-expense"
-                type="text"
-                inputMode="numeric"
-                value={efExpenseRaw}
-                onChange={(e) => setEfExpenseRaw(formatNumericInput(parseRupiahInput(e.target.value)))}
-                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-[#F8F9F8] dark:bg-[#090F0C] border border-[#E2E6E3] dark:border-[#1F2D25] rounded-lg text-[#0F1A14] dark:text-[#F1F5F2] focus:outline-none focus:border-[#0F5132]"
+                valueIdr={efExpenseIdr}
+                currency={currency}
+                usdToIdr={usdToIdr}
+                onChangeIdr={setEfExpenseIdr}
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="ef-status" className="block text-xs font-medium text-[#2D3B33] dark:text-[#C5D1CA]">
-                Status tanggungan
+              <label htmlFor="ef-status" className="block text-xs font-medium text-[#263B4F] dark:text-[#C4D4E2]">
+                {isEn ? 'Household status' : 'Status tanggungan'}
               </label>
               <select
                 id="ef-status"
                 value={efStatus}
                 onChange={(e) => setEfStatus(e.target.value as HouseholdStatus)}
-                className="w-full px-3.5 py-2.5 text-sm bg-[#F8F9F8] dark:bg-[#090F0C] border border-[#E2E6E3] dark:border-[#1F2D25] rounded-lg text-[#0F1A14] dark:text-[#F1F5F2] focus:outline-none focus:border-[#0F5132]"
+                className="w-full px-3.5 py-2.5 text-sm bg-[#F7FAFC] dark:bg-[#07111B] border border-[#DCE5EC] dark:border-[#1E344A] rounded-lg text-[#0B1B2B] dark:text-[#F0F6FA] focus:outline-none focus:border-[#0B4F7A]"
               >
-                <option value="lajang">Lajang (6 bulan)</option>
-                <option value="menikah">Menikah tanpa anak (9 bulan)</option>
-                <option value="berkeluarga">Berkeluarga / ada tanggungan (12 bulan)</option>
+                <option value="lajang">{isEn ? 'Single (6 months)' : 'Lajang (6 bulan)'}</option>
+                <option value="menikah">{isEn ? 'Married, no kids (9 months)' : 'Menikah tanpa anak (9 bulan)'}</option>
+                <option value="berkeluarga">
+                  {isEn ? 'Family / dependents (12 months)' : 'Berkeluarga / ada tanggungan (12 bulan)'}
+                </option>
               </select>
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="ef-saved" className="block text-xs font-medium text-[#2D3B33] dark:text-[#C5D1CA]">
-                Dana terkumpul saat ini (Rp)
+              <label htmlFor="ef-saved" className="block text-xs font-medium text-[#263B4F] dark:text-[#C4D4E2]">
+                {isEn ? `Current savings (${unitLabel})` : `Dana terkumpul saat ini (${unitLabel})`}
               </label>
-              <input
+              <MoneyInput
                 id="ef-saved"
-                type="text"
-                inputMode="numeric"
-                value={efSavedRaw}
-                onChange={(e) => setEfSavedRaw(formatNumericInput(parseRupiahInput(e.target.value)))}
-                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-[#F8F9F8] dark:bg-[#090F0C] border border-[#E2E6E3] dark:border-[#1F2D25] rounded-lg text-[#0F1A14] dark:text-[#F1F5F2] focus:outline-none focus:border-[#0F5132]"
+                valueIdr={efSavedIdr}
+                currency={currency}
+                usdToIdr={usdToIdr}
+                onChangeIdr={setEfSavedIdr}
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="ef-monthly" className="block text-xs font-medium text-[#2D3B33] dark:text-[#C5D1CA]">
-                Setoran rutin / bulan (Rp)
+              <label htmlFor="ef-monthly" className="block text-xs font-medium text-[#263B4F] dark:text-[#C4D4E2]">
+                {isEn ? `Monthly contribution (${unitLabel})` : `Setoran rutin / bulan (${unitLabel})`}
               </label>
-              <input
+              <MoneyInput
                 id="ef-monthly"
-                type="text"
-                inputMode="numeric"
-                value={efMonthlyRaw}
-                onChange={(e) => setEfMonthlyRaw(formatNumericInput(parseRupiahInput(e.target.value)))}
-                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-[#F8F9F8] dark:bg-[#090F0C] border border-[#E2E6E3] dark:border-[#1F2D25] rounded-lg text-[#0F1A14] dark:text-[#F1F5F2] focus:outline-none focus:border-[#0F5132]"
+                valueIdr={efMonthlyIdr}
+                currency={currency}
+                usdToIdr={usdToIdr}
+                onChangeIdr={setEfMonthlyIdr}
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-5 border-t border-[#E2E6E3] dark:border-[#1F2D25]">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-5 border-t border-[#DCE5EC] dark:border-[#1E344A]">
             <div className="space-y-1">
-              <p className="text-xs text-[#4A5850] dark:text-[#94A39B]">
-                Target Ideal ({efResult.targetMonths} bulan)
+              <p className="text-xs text-[#4A6073] dark:text-[#8DA3B6]">
+                {isEn
+                  ? `Ideal Target (${efResult.targetMonths} months)`
+                  : `Target Ideal (${efResult.targetMonths} bulan)`}
               </p>
-              <p className="font-mono text-2xl font-semibold text-[#0F5132] dark:text-[#34D399] tabular-nums">
-                {formatRupiah(efResult.targetAmount)}
-              </p>
-            </div>
-            <div className="space-y-1">
-              <p className="text-xs text-[#4A5850] dark:text-[#94A39B]">Sisa Kekurangan</p>
-              <p className="font-mono text-2xl font-semibold text-[#0F1A14] dark:text-[#F1F5F2] tabular-nums">
-                {formatRupiah(efResult.currentGap)}
+              <p className="font-mono text-2xl font-semibold text-[#0B4F7A] dark:text-[#2DD4BF] tabular-nums">
+                {fmtMoney(efResult.targetAmount)}
               </p>
             </div>
             <div className="space-y-1">
-              <p className="text-xs text-[#4A5850] dark:text-[#94A39B]">Estimasi Tercapai</p>
-              <p className="font-mono text-2xl font-semibold text-[#0F1A14] dark:text-[#F1F5F2] tabular-nums">
+              <p className="text-xs text-[#4A6073] dark:text-[#8DA3B6]">
+                {isEn ? 'Remaining Gap' : 'Sisa Kekurangan'}
+              </p>
+              <p className="font-mono text-2xl font-semibold text-[#0B1B2B] dark:text-[#F0F6FA] tabular-nums">
+                {fmtMoney(efResult.currentGap)}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs text-[#4A6073] dark:text-[#8DA3B6]">
+                {isEn ? 'Estimated Completion' : 'Estimasi Tercapai'}
+              </p>
+              <p className="font-mono text-2xl font-semibold text-[#0B1B2B] dark:text-[#F0F6FA] tabular-nums">
                 {efResult.monthsToTarget === 0
-                  ? 'Sudah tercapai'
+                  ? isEn
+                    ? 'Goal reached'
+                    : 'Sudah tercapai'
                   : efResult.monthsToTarget === null
-                    ? 'Isi setoran bulanan'
-                    : `${efResult.monthsToTarget} bulan`}
+                    ? isEn
+                      ? 'Enter monthly deposit'
+                      : 'Isi setoran bulanan'
+                    : isEn
+                      ? `${efResult.monthsToTarget} months`
+                      : `${efResult.monthsToTarget} bulan`}
               </p>
             </div>
           </div>
@@ -279,36 +347,34 @@ export function FreeCalculators() {
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="space-y-1.5">
-              <label htmlFor="ci-initial" className="block text-xs font-medium text-[#2D3B33] dark:text-[#C5D1CA]">
-                Modal awal (Rp)
+              <label htmlFor="ci-initial" className="block text-xs font-medium text-[#263B4F] dark:text-[#C4D4E2]">
+                {isEn ? `Initial principal (${unitLabel})` : `Modal awal (${unitLabel})`}
               </label>
-              <input
+              <MoneyInput
                 id="ci-initial"
-                type="text"
-                inputMode="numeric"
-                value={ciInitialRaw}
-                onChange={(e) => setCiInitialRaw(formatNumericInput(parseRupiahInput(e.target.value)))}
-                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-[#F8F9F8] dark:bg-[#090F0C] border border-[#E2E6E3] dark:border-[#1F2D25] rounded-lg text-[#0F1A14] dark:text-[#F1F5F2] focus:outline-none focus:border-[#0F5132]"
+                valueIdr={ciInitialIdr}
+                currency={currency}
+                usdToIdr={usdToIdr}
+                onChangeIdr={setCiInitialIdr}
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="ci-monthly" className="block text-xs font-medium text-[#2D3B33] dark:text-[#C5D1CA]">
-                Investasi rutin / bulan (Rp)
+              <label htmlFor="ci-monthly" className="block text-xs font-medium text-[#263B4F] dark:text-[#C4D4E2]">
+                {isEn ? `Monthly investment (${unitLabel})` : `Investasi rutin / bulan (${unitLabel})`}
               </label>
-              <input
+              <MoneyInput
                 id="ci-monthly"
-                type="text"
-                inputMode="numeric"
-                value={ciMonthlyRaw}
-                onChange={(e) => setCiMonthlyRaw(formatNumericInput(parseRupiahInput(e.target.value)))}
-                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-[#F8F9F8] dark:bg-[#090F0C] border border-[#E2E6E3] dark:border-[#1F2D25] rounded-lg text-[#0F1A14] dark:text-[#F1F5F2] focus:outline-none focus:border-[#0F5132]"
+                valueIdr={ciMonthlyIdr}
+                currency={currency}
+                usdToIdr={usdToIdr}
+                onChangeIdr={setCiMonthlyIdr}
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="ci-rate" className="block text-xs font-medium text-[#2D3B33] dark:text-[#C5D1CA]">
-                Estimasi imbal hasil / tahun (%)
+              <label htmlFor="ci-rate" className="block text-xs font-medium text-[#263B4F] dark:text-[#C4D4E2]">
+                {isEn ? 'Est. annual return (%)' : 'Estimasi imbal hasil / tahun (%)'}
               </label>
               <input
                 id="ci-rate"
@@ -316,13 +382,13 @@ export function FreeCalculators() {
                 inputMode="decimal"
                 value={ciRate}
                 onChange={(e) => setCiRate(e.target.value.replace(/[^0-9.,]/g, '').slice(0, 5))}
-                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-[#F8F9F8] dark:bg-[#090F0C] border border-[#E2E6E3] dark:border-[#1F2D25] rounded-lg text-[#0F1A14] dark:text-[#F1F5F2] focus:outline-none focus:border-[#0F5132]"
+                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-[#F7FAFC] dark:bg-[#07111B] border border-[#DCE5EC] dark:border-[#1E344A] rounded-lg text-[#0B1B2B] dark:text-[#F0F6FA] focus:outline-none focus:border-[#0B4F7A]"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="ci-years" className="block text-xs font-medium text-[#2D3B33] dark:text-[#C5D1CA]">
-                Durasi (tahun, 1–40)
+              <label htmlFor="ci-years" className="block text-xs font-medium text-[#263B4F] dark:text-[#C4D4E2]">
+                {isEn ? 'Duration (years, 1–40)' : 'Durasi (tahun, 1–40)'}
               </label>
               <input
                 id="ci-years"
@@ -331,70 +397,84 @@ export function FreeCalculators() {
                 max={40}
                 value={ciYears}
                 onChange={(e) => setCiYears(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-[#F8F9F8] dark:bg-[#090F0C] border border-[#E2E6E3] dark:border-[#1F2D25] rounded-lg text-[#0F1A14] dark:text-[#F1F5F2] focus:outline-none focus:border-[#0F5132]"
+                className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums bg-[#F7FAFC] dark:bg-[#07111B] border border-[#DCE5EC] dark:border-[#1E344A] rounded-lg text-[#0B1B2B] dark:text-[#F0F6FA] focus:outline-none focus:border-[#0B4F7A]"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-5 border-t border-[#E2E6E3] dark:border-[#1F2D25]">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-5 border-t border-[#DCE5EC] dark:border-[#1E344A]">
             <div className="space-y-1">
-              <p className="text-xs text-[#4A5850] dark:text-[#94A39B]">
-                Nilai Akhir ({ciYearsNum} tahun)
+              <p className="text-xs text-[#4A6073] dark:text-[#8DA3B6]">
+                {isEn
+                  ? `Final Value (${ciYearsNum} ${ciYearsNum === 1 ? 'year' : 'years'})`
+                  : `Nilai Akhir (${ciYearsNum} tahun)`}
               </p>
-              <p className="font-mono text-2xl font-semibold text-[#0F5132] dark:text-[#34D399] tabular-nums">
-                {formatRupiah(ciResult.finalBalance)}
-              </p>
-            </div>
-            <div className="space-y-1">
-              <p className="text-xs text-[#4A5850] dark:text-[#94A39B]">Total Modal Disetor</p>
-              <p className="font-mono text-2xl font-semibold text-[#0F1A14] dark:text-[#F1F5F2] tabular-nums">
-                {formatRupiah(ciResult.totalContributed)}
+              <p className="font-mono text-2xl font-semibold text-[#0B4F7A] dark:text-[#2DD4BF] tabular-nums">
+                {fmtMoney(ciResult.finalBalance)}
               </p>
             </div>
             <div className="space-y-1">
-              <p className="text-xs text-[#4A5850] dark:text-[#94A39B]">Hasil Bunga Majemuk</p>
-              <p className="font-mono text-2xl font-semibold text-[#0F5132] dark:text-[#34D399] tabular-nums">
-                +{formatRupiah(ciResult.totalInterest)}
+              <p className="text-xs text-[#4A6073] dark:text-[#8DA3B6]">
+                {isEn ? 'Total Contributed' : 'Total Modal Disetor'}
+              </p>
+              <p className="font-mono text-2xl font-semibold text-[#0B1B2B] dark:text-[#F0F6FA] tabular-nums">
+                {fmtMoney(ciResult.totalContributed)}
+              </p>
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs text-[#4A6073] dark:text-[#8DA3B6]">
+                {isEn ? 'Compound Interest Earned' : 'Hasil Bunga Majemuk'}
+              </p>
+              <p className="font-mono text-2xl font-semibold text-[#0B4F7A] dark:text-[#2DD4BF] tabular-nums">
+                +{fmtMoney(ciResult.totalInterest)}
               </p>
             </div>
           </div>
 
           {/* Crisp SVG growth curve */}
-          <div className="rounded-xl bg-[#F8F9F8] dark:bg-[#090F0C] border border-[#E2E6E3] dark:border-[#1F2D25] p-4 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#4A5850] dark:text-[#94A39B]">
-              <span>Grafik pertumbuhan portofolio per tahun</span>
+          <div className="rounded-xl bg-[#F7FAFC] dark:bg-[#07111B] border border-[#DCE5EC] dark:border-[#1E344A] p-4 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#4A6073] dark:text-[#8DA3B6]">
+              <span>
+                {isEn
+                  ? 'Portfolio growth curve by year'
+                  : 'Grafik pertumbuhan portofolio per tahun'}
+              </span>
               <div className="flex items-center gap-4">
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-0.5 bg-[#0F5132] dark:bg-[#10B981] inline-block" />
-                  Nilai akhir
+                  <span className="w-2.5 h-0.5 bg-[#0B4F7A] dark:bg-[#14B8A6] inline-block" />
+                  {isEn ? 'Final value' : 'Nilai akhir'}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2.5 h-0.5 bg-[#94A39B] inline-block" />
-                  Modal disetor
+                  <span className="w-2.5 h-0.5 bg-[#8DA3B6] inline-block" />
+                  {isEn ? 'Contributed' : 'Modal disetor'}
                 </span>
               </div>
             </div>
             <svg
               viewBox={`0 0 ${chartSvg.width} ${chartSvg.height}`}
               role="img"
-              aria-label={`Grafik simulasi bunga majemuk selama ${ciYearsNum} tahun`}
+              aria-label={
+                isEn
+                  ? `Compound interest growth chart over ${ciYearsNum} years`
+                  : `Grafik simulasi bunga majemuk selama ${ciYearsNum} tahun`
+              }
               className="w-full h-44"
             >
               <path
                 d={chartSvg.areaPath}
-                className="fill-[#0F5132]/10 dark:fill-[#10B981]/15"
+                className="fill-[#0B4F7A]/10 dark:fill-[#14B8A6]/15"
               />
               <path
                 d={chartSvg.modalLine}
                 fill="none"
-                stroke="#94A39B"
+                stroke="#8DA3B6"
                 strokeWidth="2"
                 strokeDasharray="5 4"
               />
               <path
                 d={chartSvg.balanceLine}
                 fill="none"
-                className="stroke-[#0F5132] dark:stroke-[#10B981]"
+                className="stroke-[#0B4F7A] dark:stroke-[#14B8A6]"
                 strokeWidth="2.5"
               />
             </svg>

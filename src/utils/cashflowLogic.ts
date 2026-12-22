@@ -25,13 +25,32 @@ const MONTHS_ID_FULL = [
 ];
 
 export const DEFAULT_TOOL_SETTINGS = {
-  priceLabel: 'Rp29.000',
-  priceAmount: 29000,
-  billingLabel: 'Sekali bayar · Akses selamanya',
+  priceLabel: 'Rp99.000',
+  priceAmount: 99000,
+  billingLabel: 'Langganan fleksibel · Batalkan kapan saja',
+  monthlyPriceAmount: 15000,
+  monthlyPriceLabel: 'Rp15.000',
+  annualPriceAmount: 99000,
+  annualPriceLabel: 'Rp99.000',
   paymentUrl: '',
   paymentNote:
-    'Setelah pembayaran dikonfirmasi oleh pemilik, akses Arus Kas Keluarga langsung diaktifkan untuk akun Google Anda.',
+    'Setelah pembayaran dikonfirmasi, akses langganan Buku Keuangan langsung aktif untuk akun Google Anda.',
 };
+
+export function getAnnualSavingsPct(monthlyAmount: number, annualAmount: number): number {
+  const yearlyMonthly = monthlyAmount * 12;
+  if (!Number.isFinite(yearlyMonthly) || yearlyMonthly <= 0 || annualAmount >= yearlyMonthly) {
+    return 0;
+  }
+  return Math.round(((yearlyMonthly - annualAmount) / yearlyMonthly) * 100);
+}
+
+export function isAccessExpiryValid(expiresAtIso?: string, nowMs: number = Date.now()): boolean {
+  if (!expiresAtIso) return true; // legacy lifetime record
+  const ms = Date.parse(expiresAtIso);
+  if (!Number.isFinite(ms)) return false;
+  return ms > nowMs;
+}
 
 export function formatRupiah(amount: number): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;

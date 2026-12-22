@@ -106,7 +106,10 @@ export function loadMidtransSnapScript(snapJsUrl: string, clientKey: string): Pr
   });
 }
 
-export async function createMidtransTransaction(user: User): Promise<MidtransCreateResult> {
+export async function createMidtransTransaction(
+  user: User,
+  planId: 'monthly' | 'annual' = 'annual'
+): Promise<MidtransCreateResult> {
   const idToken = await user.getIdToken();
   const resp = await fetch('/api/payments/midtrans/create-transaction', {
     method: 'POST',
@@ -114,7 +117,7 @@ export async function createMidtransTransaction(user: User): Promise<MidtransCre
       'Content-Type': 'application/json',
       Authorization: `Bearer ${idToken}`,
     },
-    body: JSON.stringify({}),
+    body: JSON.stringify({ planId }),
   });
   const data = (await resp.json().catch(() => ({}))) as Partial<MidtransCreateResult> & {
     error?: string;
@@ -127,7 +130,7 @@ export async function createMidtransTransaction(user: User): Promise<MidtransCre
     token: data.token,
     redirectUrl: data.redirectUrl || '',
     amount: Number(data.amount || 0),
-    planLabel: data.planLabel || 'Akses Penuh',
+    planLabel: data.planLabel || (planId === 'monthly' ? 'Bulanan' : 'Tahunan'),
   };
 }
 

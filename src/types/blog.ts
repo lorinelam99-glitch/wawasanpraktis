@@ -26,6 +26,7 @@ export type ViewRoute =
   | 'tentang'
   | 'tulis'
   | 'baca'
+  | 'not-found'
   | LegalDocId;
 
 export interface BlogPost {
@@ -66,6 +67,7 @@ export interface PostDraftInput {
   status: PostStatus;
   featured: boolean;
   publishedAt: string;
+  authorName: string;
 }
 
 export interface PostValidationResult {
@@ -83,6 +85,7 @@ export interface PostValidationResult {
     status: PostStatus;
     featured: boolean;
     publishedAt: string;
+    authorName: string;
   };
 }
 
@@ -146,10 +149,16 @@ export interface CashflowValidationResult {
   };
 }
 
+export type SubscriptionPlanId = 'monthly' | 'annual';
+
 export interface ToolSettings {
   priceLabel: string;
   priceAmount: number;
   billingLabel: string;
+  monthlyPriceAmount: number;
+  monthlyPriceLabel: string;
+  annualPriceAmount: number;
+  annualPriceLabel: string;
   paymentUrl: string;
   paymentNote: string;
 }
@@ -168,5 +177,8 @@ export interface ToolAccessRecord {
   email: string;
   active: boolean;
   planLabel: string;
+  planId?: SubscriptionPlanId | 'lifetime';
+  expiresAtIso?: string;
+  expiresAtLabel?: string;
   updatedAtLabel: string;
 }
